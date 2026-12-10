@@ -24,9 +24,9 @@
   "settings": {
     "com": {
       "mode": "A",
-      "phys": "COM10",
-      "ctrl": "COM21",
-      "log_mirror": "COM4",
+      "phys": null,
+      "ctrl": null,
+      "log_mirror": null,
       "baud": 3000000
     },
     "reboot_frame": null,

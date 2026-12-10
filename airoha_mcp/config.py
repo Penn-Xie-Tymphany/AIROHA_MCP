@@ -21,7 +21,7 @@ DEFAULT_SETTINGS: dict = {
     "com": {
         "mode": "A",
         # 串口不写死：换一台机器 COM 号会变。由 install.py 探测后写入，
-        # 或运行时用 serial_list / guess_device_ports 查，再显式传给工具。
+        # 或运行时用 serial_list（带 candidates/virtual 分类）查，再显式传给工具。
         "phys": None,
         "ctrl": None,
         "log_mirror": None,
@@ -644,7 +644,7 @@ def com_missing(detail: str = "") -> dict:
             "tooldirs_update_settings('com', {'phys': 'COMx'}) 写入。"
         ),
         "how_to": [
-            "guess_device_ports() 拿候选：candidates=真实 USB 口，virtual=虚拟口（com0com 等，排除）",
+            "serial_list() 拿候选：candidates=真实 USB 口，virtual=虚拟口（com0com 等，已排除）",
             "把 candidates 列给用户，问用户设备接的是哪个口",
             "tooldirs_update_settings('com', {'phys': 'COMx'}) 落盘，或调用时直接传 com='COMx'",
         ],
@@ -654,7 +654,7 @@ def com_missing(detail: str = "") -> dict:
 def com_hint() -> str:
     """串口没配时的提示。"""
     return (
-        "还没配串口。先调 serial_list 或 guess_device_ports 查本机端口，"
+        "还没配串口。先调 serial_list 查本机端口（它会把 candidates / virtual 分好），"
         "再用 tooldirs_update_settings('com', {'phys': 'COMx'}) 写入，"
         "或在调用时直接传 port='COMx'。"
     )

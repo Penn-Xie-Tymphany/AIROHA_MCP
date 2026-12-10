@@ -22,7 +22,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...
   "error": "串口没配置，无法自动确定是哪一个。",
   "needs_user_input": true,
   "ask_user": "请把候选列表给用户，让用户指定物理口（phys）……",
-  "how_to": ["guess_device_ports() 拿候选……", "把 candidates 列给用户……", "tooldirs_update_settings('com', {'phys': 'COMx'})"]
+  "how_to": ["serial_list() 拿候选……", "把 candidates 列给用户……", "tooldirs_update_settings('com', {'phys': 'COMx'})"]
 }
 ```
 
@@ -30,7 +30,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...
 
 | 场景 | 工具 | 正确做法 |
 |---|---|---|
-| 串口没配 / 有多个候选 | `device_send_at`、`device_reliable_send`、`log_session_start` | `guess_device_ports()` 列候选 → 问用户 → `tooldirs_update_settings('com', {'phys': 'COMx'})` |
+| 串口没配 / 有多个候选 | `device_send_at`、`device_reliable_send`、`log_session_start` | `serial_list()` 列 `candidates` → 问用户 → `tooldirs_update_settings('com', {'phys': 'COMx'})` |
 | 重启帧未知 | `flash_run(reboot=true)` | `reboot_frame` 默认 `null`，问用户板子的重启帧再写注册表 |
 | 不确定是哪个 SDK 项目 | `sdk_detect` / `sdk_artifacts` | 把扫到的路径列给用户确认，别默认取第一个 |
 
@@ -174,6 +174,26 @@ Flash Tool 每次启动会重读 `Config.ini`。
 无参数。PowerShell 双源枚举并合并：`Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Ports'"` 取友好名（注意字段是 `PNPClass`，`Class='Ports'` 是无效查询），`[System.IO.Ports.SerialPort]::GetPortNames()` 补全清单。端口名只认括号里的 `(COMn)` 或独立词 `COMn`，`com0com`/`COM0COM\...` 不会被误判成 `COM0`。不打开端口。
 
 返回 `ports[]`：`port`（非 COM 命名如 CNCA2 为空串）、`name`、`device_id`、`manufacturer`、`status`，按 COM 号排序。
+
+另外按 USB 特征分成两组，省掉调用方自己判断：
+
+| 字段 | 内容 |
+|---|---|
+| `candidates` | 真实 USB 串口（manufacturer 有值，或名字含 USB / CH9111 / CP210x / FT232 …），设备多半在这里 |
+| `virtual` | 被排除的虚拟口：`com0com`、`Vyacheslav Frolov`、以及无 manufacturer 的纯 `COMn` |
+
+只有一个候选直接用；多个或为空时把列表给用户确认，**不要自己猜**。
+
+### docs_list / docs_read
+
+`docs_list()` 无参数，返回仓库里的文档列表（`name` / `path` / `title` / `summary` / `bytes`）。
+`docs_read(name, max_chars=60000)` 取全文，`name` 用 `docs_list` 里的名字（如 `mcp_tools`、`install`、`sdk_loop`），也可直接给 `path`。
+
+```json
+{"name": "docs_read", "arguments": {"name": "install"}}
+```
+
+只读仓库内的 `.md`，路径越界会被拒绝。README 只留最短安装说明，其余细节都在这里现拉。
 
 ### at_catalog / raw_catalog
 

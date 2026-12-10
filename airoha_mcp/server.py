@@ -25,13 +25,31 @@ try:
 except ImportError:  # mcp>=2：FastMCP 已改名为 MCPServer
     from mcp.server.mcpserver import MCPServer as FastMCP
 
-from airoha_mcp import (atk_ui, bridge_mgr, config, console, flash, live_log,
-                        log_session, race, sdk, serialio, toolkit, window_guard)
+from airoha_mcp import (atk_ui, bridge_mgr, config, console, docs, flash,
+                        live_log, log_session, race, sdk, serialio, toolkit,
+                        window_guard)
+
+_INSTRUCTIONS = """AIROHA 官方调试工具的 MCP 封装（ATK Toolkit / Flash Tool / Logging Tool / Console）。
+
+典型闭环：sdk_sync（把编译产物接到官方工具）-> flash_run（烧录）-> log_session_start（抓日志）
+-> 发 AT/RACE 指令 -> log_slice（看设备怎么处理）-> log_session_stop。
+
+先了解环境：airoha_info（注册表 + 能力目录）、tooldirs_list（已登记的工具）、serial_list（串口）。
+细节文档：docs_list() 看有哪些，docs_read(name) 取全文。
+
+约定：
+- 失败返回 {"ok": false, "error": ...}；带 needs_user_input: true 表示机器猜不出来，去问用户，不要硬试。
+- 会操作硬件的工具在 docstring 里标了，冒烟测试不碰它们。
+- 窗口全程最小化且不抢焦点，可以边打字边跑。
+"""
 
 try:
-    mcp = FastMCP("airoha", log_level="WARNING")
+    mcp = FastMCP("airoha", log_level="WARNING", instructions=_INSTRUCTIONS)
 except TypeError:
-    mcp = FastMCP("airoha")
+    try:
+        mcp = FastMCP("airoha", instructions=_INSTRUCTIONS)
+    except TypeError:
+        mcp = FastMCP("airoha")
 
 
 def _tool():
@@ -124,8 +142,32 @@ def airoha_info() -> dict[str, Any]:
 @_tool()
 @_expose
 def serial_list() -> dict[str, Any]:
-    """枚举本机 COM 口（含友好名）。不打开端口。"""
-    return serialio.serial_list()
+    """枚举本机 COM 口（含友好名），并标出哪些是真实设备、哪些是 com0com 虚拟口。
+
+    不打开端口。candidates 是真实 USB 串口（设备多半在这几个里），virtual 是虚拟口。
+    """
+    result = serialio.serial_list()
+    if result.get("ok"):
+        result.update(serialio.classify_ports(result))
+        result["hint"] = (
+            "candidates 是真实 USB 串口，virtual 是 com0com 等虚拟口。"
+            "只有一个候选就直接用；多个或为空时把列表给用户确认，不要自己猜。"
+        )
+    return result
+
+
+@_tool()
+@_expose
+def docs_list() -> dict[str, Any]:
+    """列出仓库里的文档（标题 + 一句话说明）。不操作硬件。"""
+    return docs.list_docs()
+
+
+@_tool()
+@_expose
+def docs_read(name: str, max_chars: int = 60000) -> dict[str, Any]:
+    """读一篇文档的 markdown 全文。name 用 docs_list 里的名字，如 mcp_tools / install / sdk_loop。"""
+    return docs.read_doc(name, max_chars=max_chars)
 
 
 @_tool()

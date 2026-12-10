@@ -35,6 +35,8 @@ CALLS = [
     ("log_mark", {"label": "smoke"}),
     ("log_search", {"pattern": "PMU", "lines": 50}),
     ("atk_gui_windows", {}),
+    ("docs_list", {}),
+    ("docs_read", {"name": "install", "max_chars": 2000}),
 ]
 
 
@@ -76,7 +78,13 @@ def _brief(name: str, data: dict) -> str:
         caps = data.get("capabilities") or {}
         return f"python={py} flash={'yes' if caps.get('flash') else 'no'} live={'yes' if caps.get('log') else 'no'}"
     if name == "serial_list":
-        return f"ports={data.get('count', len(data.get('ports') or []))}"
+        return (f"ports={data.get('count', len(data.get('ports') or []))} "
+                f"candidates={len(data.get('candidates') or [])} "
+                f"virtual={len(data.get('virtual') or [])}")
+    if name == "docs_list":
+        return f"docs={data.get('count', len(data.get('docs') or []))}"
+    if name == "docs_read":
+        return f"chars={data.get('chars')} truncated={data.get('truncated')}"
     if name in ("at_catalog", "raw_catalog", "toolkit_list"):
         return f"count={data.get('count', len(data.get('items') or []))}"
     if name == "race_parse":

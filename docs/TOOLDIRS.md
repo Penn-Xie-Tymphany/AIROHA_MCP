@@ -31,7 +31,7 @@
     "flash": "D:\\work\\airoha_all\\Airoha_Flash_Tool_v1.1.8.0"
   },
   "settings": {
-    "com": {"mode": "A", "phys": "COM10", "ctrl": "COM21", "log_mirror": "COM4", "baud": 3000000},
+    "com": {"mode": "A", "phys": null, "ctrl": null, "log_mirror": null, "baud": 3000000},
     "reboot_frame": null,
     "reboot_at": null,
     "flash": {"reboot_delay": 7.0, "wait": 1.0, "timeout_sec": 90}
@@ -40,6 +40,15 @@
 ```
 
 上面两条路径只是本仓库初始登记的例子。换版本时改 `dirs` / `active`，或用 MCP 工具改。
+
+**串口默认是 `null`，不写死。** `install.py` 会调 `serial_list` 的 `candidates`（真实 USB 口）
+自动填 `phys`；只有一个候选才自动选，多个会问，零个让你问用户。也可以随时手动改：
+
+```python
+serial_list()                                                  # 看 candidates / virtual
+tooldirs_update_settings("com", {"phys": "COM10"})             # 落盘
+device_send_at(at="AT", com="COM10")                           # 或调用时临时指定
+```
 
 ## 类型怎么认
 
