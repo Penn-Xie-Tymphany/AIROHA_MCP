@@ -129,3 +129,85 @@ cfg_path=D:/work/airoha_all/.../_mcp_sync/download/flash_download.cfg
 | WSL 下 `serial_list` | 7 个串口 ✅ |
 | WSL 下 `sdk_sync` | 产物复制 + INI 写 Windows 路径 ✅ |
 | 三种路径形式（`D:/`、`/mnt/d/`、`/home/`） | `normalize_path` / `as_windows_path` 均正确 ✅ |
+
+---
+
+# 第二轮：MCP 开发者视角的 5 个兼容性问题
+
+## 8. Windows Python 探测覆盖不够
+
+**反馈**：`install.py` 只扫 `AppData\Local\Programs\Python`、Anaconda/Miniconda、`C:\Python*`，
+而实际可用的是 `...\.workbuddy\binaries\python\versions\3.14.3\python.exe`，探测失败。
+
+**用户明确要求：不要自己扫描** —— 让 AI Agent 或用户提供。
+
+**修复**：
+- 删掉所有自动扫描逻辑
+- 规则变成三条：① 显式传 `--windows-python` 就用它；② Windows 上跑就是当前 Python；
+  ③ WSL 上跑返回 None，由调用方提示用户/Agent 提供
+- 保留 `is_stub_python()`：如果给的路径含 `WindowsApps`，明确拒绝并说明是商店 stub
+
+## 9. WSL 下生成的 command 不适合 Cursor
+
+**反馈**：WSL 里生成 `/mnt/c/.../python.exe`，但 Cursor 桌面端跑 MCP 需要 `C:\...\python.exe`。
+
+**修复**：`mcp_configs()` 同时生成两套并打印：
+
+| 配置 | command | args |
+|---|---|---|
+| `cursor_windows`（Cursor/Claude Desktop） | `C:\...\python.exe` | `D:\...\server.py` |
+| `wsl_client`（WSL 里的客户端） | `/mnt/c/.../python.exe` | `D:\...\server.py` |
+
+README 的客户端章节也改成两套并列，Cursor 那套放前面并标注"公司常用，优先这套"。
+
+## 10. 注册表在 WSL 安装时写入 /mnt/d/...
+
+**反馈**：server 用 Windows Python 跑时，`Path(...).is_dir()` 判成不存在，冒烟出现
+`dirs=2 但 flash=no / live=no`。
+
+**修复**：`write_registry()` 里 `path` / `roots` / `active` **一律存 Windows 路径**
+（`as_windows_path()` 转换）。理由：注册表的消费者是 Windows 上的 server。
+
+实测：WSL 里安装后注册表是 `D:\work\airoha_all\...`，Windows Python 跑冒烟
+`flash=yes live=yes`。
+
+## 11. WSL 上自检仍用 Linux Python
+
+**反馈**：依赖装到 Windows Python 后，smoke 仍用 `sys.executable`（WSL），
+报 `No module named 'mcp'`。
+
+**修复**：
+- `run_smoke(python_exe)` 参数化，`main` 里传 `win_py`
+- **脚本路径也转**：给 Windows Python 传 `/mnt/d/.../mcp_smoke.py` 它打不开，
+  要传 `D:\...\mcp_smoke.py`
+- 结尾的"自检/更新"提示同样用 Windows 路径
+
+实测：WSL 里 `install.py --windows-python ...` 输出 `SMOKE PASS`。
+
+## 12. 依赖失败仍报"安装完成"
+
+**反馈**：pip 失败也继续写配置，容易半残。
+
+**修复**：`ensure_deps()` 失败时 `main` 直接 `return 5`：
+
+```
+[X] 依赖没装好，已终止（避免装出一个跑不起来的配置）。
+    修好 pip/网络后重跑，或用 --skip-deps 跳过（之后自己装）。
+```
+
+## 13. Python 3.14 支持矩阵
+
+README 平台支持表补充：**3.10 ~ 3.14 实测可用（3.14.3 是当前主力环境）**。
+
+---
+
+## 第二轮验证矩阵
+
+| 场景 | 结果 |
+|---|---|
+| Windows 下 `install.py` | 双配置输出，注册表 Windows 路径，`flash=yes live=yes` ✅ |
+| WSL 下无 `--windows-python` | 提示用户提供 + 占位符，不生成跑不了的配置 ✅ |
+| WSL 下带 `--windows-python` | 双配置正确，自检用 Windows Python，`SMOKE PASS` ✅ |
+| WSL 安装后注册表 | `D:\...` 形式，Windows Python 能正确读 ✅ |
+| `--windows-python` 传 WindowsApps stub | 明确拒绝并说明原因 ✅ |
+| 依赖失败 | 退出码 5，不再"假装成功" ✅ |

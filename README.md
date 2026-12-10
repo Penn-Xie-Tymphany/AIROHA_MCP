@@ -20,13 +20,18 @@
 > 2. 克隆仓库（**优先 SSH**，HTTPS 在没配凭据时会要求登录）：
 >    `git clone git@github.com:Penn-Xie-Tymphany/AIROHA_MCP.git <你选的路径>/airoha-mcp`
 >    没有 SSH key 就用 HTTPS：`git clone https://github.com/Penn-Xie-Tymphany/AIROHA_MCP.git <路径>/airoha-mcp`
-> 3. 在**项目目录**里运行：`python <clone下来的路径>/scripts/install.py`
+> 3. 先帮我找到本机跑 MCP server 的 **Windows Python**（在 Windows 上 `where python`，
+>    或找 `AppData/Local/Programs/Python/`、Anaconda、公司自带发行版等）。
+>    **排除 `WindowsApps` 下的 python.exe —— 那是商店 stub，不是真解释器。**
+> 4. 在**项目目录**里运行：
+>    `python <clone下来的路径>/scripts/install.py --windows-python "<上一步的路径>"`
 >    - 它会自动找 ATK（含 `Airoha.Tool.Kit.exe`）和 Flash Tool（含 `AIROHA_Flash_Tool.exe`）
 >    - **两个都找不到、或只找到一个，它会直接终止**（退出码 2/3），不会装半残
 >    - 找不到时用 `--atk "路径"` / `--flash "路径"`，或设环境变量 `AIROHA_TOOL_ROOT`
-> 4. 把打印出来的 `mcpServers` 加进我的 MCP 客户端配置，重启客户端
-> 5. 跑 `python <clone下来的路径>/scripts/mcp_smoke.py`，确认最后一行是 `SMOKE PASS`
-> 6. 最后跑一次 `sdk_sync` 工具，把 SDK 编译产物接到 ATK 和 Flash Tool 上
+> 5. 脚本会打印**两套配置**：Cursor/Claude Desktop 用第一套（Windows 路径），
+>    WSL 客户端用第二套。按我用的客户端选一套加进去，重启客户端
+> 6. 确认自检输出 `SMOKE PASS`（脚本会用同一个 Windows Python 跑）
+> 7. 最后跑一次 `sdk_sync` 工具，把 SDK 编译产物接到 ATK 和 Flash Tool 上
 >
 > 中途报错就把完整错误贴给我。
 
@@ -49,6 +54,8 @@
 | Windows（项目 + 工具都在 Windows） | ✅ 完整 | 推荐用法 |
 | WSL 里的项目 + Windows 工具 | ✅ 完整 | 产物复制到 `_mcp_sync`，路径自动转换 |
 | WSL 里跑 MCP server | ❌ | 日志会话 / GUI 发令依赖 Windows COM（UIA），WSL Python 跑不了 |
+
+**Python 版本**：3.10 ~ 3.14 实测可用（3.14.3 是当前主力环境）。
 
 **关键**：`install.py` 可以在 WSL 里跑（做项目检测和产物同步），但 **MCP server 必须用
 Windows Python 启动**。安装脚本会自动探测 Windows Python；找不到时会打印占位符并提示
@@ -155,26 +162,41 @@ log_session_stop()
 
 ---
 
-## WSL 里用
+## 客户端配置（两套）
 
-MCP server 必须跑在 Windows 上（ATK 是 32 位 Windows 程序），WSL 里的客户端通过
-interop 调 Windows Python。`install.py --wsl` 会生成这种配置：
+`install.py` 会同时打印两套，**按你用的客户端选一套**：
+
+### Cursor / Claude Desktop（Windows 宿主）—— 公司常用，优先这套
+
+```json
+{
+  "mcpServers": {
+    "airoha": {
+      "command": "C:\Users\<你>\...\python.exe",
+      "args": ["D:\tools\airoha-mcp\airoha_mcp\server.py"]
+    }
+  }
+}
+```
+
+### WSL 里的客户端
 
 ```json
 {
   "mcpServers": {
     "airoha": {
       "command": "/mnt/c/Users/<你>/.../python.exe",
-      "args": ["D:\\tools\\airoha-mcp\\airoha_mcp\\server.py"]
+      "args": ["D:\tools\airoha-mcp\airoha_mcp\server.py"]
     }
   }
 }
 ```
 
-> `command` 用 WSL 路径（WSL 用它启动进程），`args` 必须是 **Windows 路径**
+> **关键区别**：`command` 由"谁启动 server"决定——Cursor 是 Windows 进程，必须用
+> `C:\...`；WSL 客户端用 `/mnt/c/...`。而 `args` 永远是 **Windows 路径**
 > （参数传给 Windows Python，`/mnt/d/...` 它认不出）。
 
-已实测：WSL 里 `initialize` / `tools/list` / `tools/call` 全部正常。
+已实测：两套配置都能正常 `initialize` / `tools/list` / `tools/call`。
 
 ---
 

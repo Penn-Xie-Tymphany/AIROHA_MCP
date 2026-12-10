@@ -172,49 +172,30 @@ def choose(candidates: list[Path], label: str, explicit: str | None) -> Path | N
 # ---------------------------------------------------------------- 安装动作
 
 
-def find_windows_python(explicit: str | None = None) -> str | None:
-    """找一个能跑 MCP server 的 Windows Python。
+def is_stub_python(path: str) -> bool:
+    """判断是不是 Microsoft Store 的 python stub（运行会弹商店，不是真解释器）。"""
+    return "WindowsApps" in str(path)
 
-    WSL 里的 Python 没有 Windows COM，`uiautomation` 跑不起来，
-    所以日志会话 / GUI 发令必须用 Windows Python 跑 server。
+
+def find_windows_python(explicit: str | None = None) -> str | None:
+    """确定跑 MCP server 的 Windows Python。
+
+    按用户要求**不做自动扫描**——Python 可能装在任意位置（本机是
+    .workbuddy/binaries/python/...），猜不如让人给。规则：
+      1. 显式传了就用它（但要排除 WindowsApps 的 stub）
+      2. Windows 上跑 install.py：就是当前 Python
+      3. WSL 上跑：返回 None，由调用方提示用户/Agent 提供
     """
     if explicit:
-        return explicit if Path(explicit).is_file() else None
+        if is_stub_python(explicit):
+            print("  [!] " + explicit + " 是 Microsoft Store 的 python stub，不能用")
+            return None
+        if not Path(explicit).is_file():
+            print("  [!] 指定的 Windows Python 不存在: " + explicit)
+            return None
+        return explicit
     if os.name == "nt":
         return sys.executable
-
-    # WSL：扫常见安装位置。注意排除 WindowsApps 下的 python.exe ——
-    # 那是 Microsoft Store 的 stub，运行会弹商店，不是真解释器。
-    cands: list[Path] = []
-    users = Path("/mnt/c/Users")
-    if users.is_dir():
-        for user in users.iterdir():
-            try:
-                for pat in ("AppData/Local/Programs/Python/Python3*/python.exe",
-                            "anaconda3/python.exe", "miniconda3/python.exe",
-                            "AppData/Local/Programs/Python/Python3*/python3.exe"):
-                    cands.extend(user.glob(pat))
-            except OSError:
-                continue
-    for pat in ("/mnt/c/Python3*/python.exe", "/mnt/c/Program Files/Python3*/python.exe"):
-        cands.extend(Path("/").glob(pat.lstrip("/")))
-
-    def runnable(exe: Path) -> bool:
-        if "WindowsApps" in str(exe):
-            return False
-        try:
-            r = subprocess.run([str(exe), "-c", "import sys; print(sys.version_info[0])"],
-                               capture_output=True, text=True, timeout=20)
-            return r.returncode == 0 and r.stdout.strip().isdigit()
-        except Exception:  # noqa: BLE001
-            return False
-
-    for c in cands:
-        try:
-            if c.is_file() and runnable(c):
-                return str(c)
-        except OSError:
-            continue
     return None
 
 
@@ -222,7 +203,7 @@ def ensure_deps(target_python: str | None = None) -> bool:
     """确保**跑 server 的那个 Python** 有依赖。
 
     - Windows：就是当前 Python；pip 被 PEP 668 挡住时自动建 .venv
-    - WSL：server 在 Windows 跑，这里只检查 Windows Python，不在 WSL 装包
+    - WSL：server 在 Windows 跑，这里只检查/安装到那个 Windows Python
     """
     py = target_python or sys.executable
     if os.name != "nt" and target_python is None:
@@ -250,7 +231,6 @@ def ensure_deps(target_python: str | None = None) -> bool:
 
     err = ((r.stderr or "") + (r.stdout or "")).lower()
     if "externally-managed" in err or "pep 668" in err or "externally managed" in err:
-        # 系统 Python 禁 pip -> 建 venv
         venv = ROOT / ".venv"
         print("  系统 Python 禁止 pip（PEP 668），改用 venv: " + str(venv))
         if not venv.is_dir():
@@ -274,7 +254,11 @@ def ensure_deps(target_python: str | None = None) -> bool:
 
 
 def write_registry(atk: Path, flash: Path) -> bool:
-    """写 config/tooldirs.json：保留已有 settings，只更新 dirs / active。"""
+    """写 config/tooldirs.json：保留已有 settings，只更新 dirs / active。
+
+    **路径一律存 Windows 形式**——server 是用 Windows Python 跑的，
+    存 /mnt/d/... 会让它把目录判成不存在（冒烟里会看到 flash=no / live=no）。
+    """
     try:
         from airoha_mcp.config import DEFAULT_SETTINGS
     except Exception:  # noqa: BLE001
@@ -294,23 +278,23 @@ def write_registry(atk: Path, flash: Path) -> bool:
     existing = {str(d.get("path", "")).lower() for d in dirs}
 
     for path, kind in ((atk, "atk"), (flash, "flash")):
-        p = str(path)
-        if p.lower() in existing:
+        win = as_windows_path(path) or str(path)
+        if win.lower() in existing:
             continue
-        dirs.append({"path": p, "type": kind, "enabled": True, "label": path.name})
-        existing.add(p.lower())
-        roots.add(str(path.parent))
+        dirs.append({"path": win, "type": kind, "enabled": True, "label": path.name})
+        existing.add(win.lower())
+        roots.add(as_windows_path(path.parent) or str(path.parent))
 
     data["roots"] = sorted(roots)
     data["dirs"] = dirs
     active = dict(data.get("active") or {})
-    active["atk"] = str(atk)
-    active["flash"] = str(flash)
+    active["atk"] = as_windows_path(atk) or str(atk)
+    active["flash"] = as_windows_path(flash) or str(flash)
     data["active"] = active
 
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
     tmp.replace(CONFIG)
     print("  [ok] 注册表已写入 " + str(CONFIG))
     for d in dirs:
@@ -318,44 +302,48 @@ def write_registry(atk: Path, flash: Path) -> bool:
     return True
 
 
-def mcp_config(for_wsl: bool, windows_python: str | None = None) -> dict:
-    """生成 MCP 配置。
+def mcp_configs(windows_python: str | None, server_windows_path: str) -> dict:
+    """生成多套客户端配置。
 
-    server 必须跑在 **Windows Python** 上（UIA/COM 只有 Windows 有）。
-    - 在 Windows 上跑 install.py：command 就是当前 Python
-    - 在 WSL 上跑 install.py：command 用探测到的 Windows Python（转成 /mnt/c/... 形式），
-      args 保持 Windows 路径（参数传给 Windows 进程，/mnt/d/... 它认不出）
+    关键区别：**谁来启动 server**。
+      - Cursor / Claude Desktop（Windows 宿主）：command 必须是 Windows 路径 C:\\...\\python.exe
+      - WSL 里的客户端：command 用 /mnt/c/...，但 args 仍是 Windows 路径
     """
-    py = windows_python
-    if not py:
-        if os.name == "nt":
-            py = sys.executable
-        else:
-            # WSL 下没找到 Windows Python：不能回退到 WSL Python（没有 Windows COM），
-            # 给个显式占位符，让人知道必须填。
-            py = "<Windows Python 路径，例如 /mnt/c/.../python.exe>"
-    elif for_wsl or os.name != "nt":
-        py = to_wsl_path(Path(py))
-    # args 是传给 Windows 进程的，必须是 Windows 路径（/mnt/d/... 它认不出）
-    server_arg = as_windows_path(SERVER) if os.name != "nt" else str(SERVER)
-    return {"mcpServers": {"airoha": {"command": py, "args": [server_arg]}}}
+    win_py = windows_python or "<Windows Python 路径>"
+    win_py_bs = as_windows_path(win_py) if not win_py.startswith("<") else win_py
+    wsl_py = to_wsl_path(Path(win_py)) if (win_py and not win_py.startswith("<")) else "<WSL 下的 Windows Python 路径>"
+
+    return {
+        "cursor_windows": {
+            "_说明": "Cursor / Claude Desktop 等 Windows 宿主客户端用这个",
+            "mcpServers": {
+                "airoha": {"command": win_py_bs, "args": [server_windows_path]}
+            },
+        },
+        "wsl_client": {
+            "_说明": "在 WSL 里跑的客户端用这个（command 是 WSL 路径，args 仍是 Windows 路径）",
+            "mcpServers": {
+                "airoha": {"command": wsl_py, "args": [server_windows_path]}
+            },
+        },
+    }
 
 
-def run_smoke() -> bool:
+def run_smoke(python_exe: str | None = None) -> bool:
     smoke = ROOT / "scripts" / "mcp_smoke.py"
     if not smoke.is_file():
         print("  [!] 找不到 mcp_smoke.py，跳过")
         return True
-    print("  运行自检（不操作硬件）...")
-    r = subprocess.run([sys.executable, str(smoke)], capture_output=True, text=True, timeout=300)
+    py = python_exe or sys.executable
+    # 脚本路径也要转：给 Windows Python 传 /mnt/d/... 它打不开
+    smoke_arg = as_windows_path(smoke) if os.name != "nt" else str(smoke)
+    print("  运行自检（用 " + py + "，不操作硬件）...")
+    r = subprocess.run([py, smoke_arg], capture_output=True, text=True, timeout=300)
     for line in (r.stdout or "").strip().splitlines()[-4:]:
         print("     " + line)
     ok = r.returncode == 0 and "SMOKE PASS" in (r.stdout or "")
     print("  [" + ("ok" if ok else "!") + "] 自检" + ("通过" if ok else "失败"))
     return ok
-
-
-# ---------------------------------------------------------------- 主流程
 
 
 def main() -> int:
@@ -366,7 +354,7 @@ def main() -> int:
     ap.add_argument("--scan-root", action="append", default=[], help="额外扫描根目录")
     ap.add_argument("--print-only", action="store_true", help="只打印配置，不写文件")
     ap.add_argument("--wsl", action="store_true", help="生成 WSL 客户端配置")
-    ap.add_argument("--windows-python", help="跑 MCP server 的 Windows Python 路径（WSL 下必填/自动探测）")
+    ap.add_argument("--windows-python", help="跑 MCP server 的 Windows Python 路径（WSL 下必填）")
     ap.add_argument("--skip-deps", action="store_true")
     ap.add_argument("--skip-smoke", action="store_true")
     args = ap.parse_args()
@@ -417,7 +405,11 @@ def main() -> int:
             print("      请在 Windows 上执行 `where python` 拿到路径，然后用：")
             print("        python3 scripts/install.py --windows-python /mnt/c/.../python.exe")
     if not args.skip_deps and win_py:
-        ensure_deps(win_py)
+        if not ensure_deps(win_py):
+            print()
+            print("  [X] 依赖没装好，已终止（避免装出一个跑不起来的配置）。")
+            print("      修好 pip/网络后重跑，或用 --skip-deps 跳过（之后自己装）。")
+            return 5
 
     # ---- [3/5] 探测工具：找不到就终止 ----
     print()
@@ -464,24 +456,32 @@ def main() -> int:
     print()
     print("把下面这段加进 MCP 客户端配置（Claude Code / Cursor / 其它）：")
     print()
-    cfg = mcp_config(args.wsl, win_py)
-    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    server_win = as_windows_path(SERVER) or str(SERVER)
+    cfgs = mcp_configs(win_py, server_win)
+    print("【Cursor / Claude Desktop（Windows 宿主）】——公司常用，优先用这个")
+    print(json.dumps(cfgs["cursor_windows"], ensure_ascii=False, indent=2))
     print()
-    cmd = cfg["mcpServers"]["airoha"]["command"]
-    if cmd.startswith("<"):
-        print("  [!] 上面 command 是占位符，必须换成 Windows Python 的路径，否则 MCP 起不来。")
-        print("      在 Windows 上执行 `where python` 拿到路径，再重跑：")
-        print("        python3 scripts/install.py --windows-python /mnt/c/.../python.exe")
+    print("【WSL 里的客户端】")
+    print(json.dumps(cfgs["wsl_client"], ensure_ascii=False, indent=2))
+    print()
+
+    if not win_py:
+        print("  [!] 没指定 Windows Python，上面 command 是占位符，MCP 起不来。")
+        print("      在 Windows 上执行 `where python` 拿到路径（或让 AI Agent 去找），然后：")
+        print("        python3 scripts/install.py --windows-python <Windows Python 路径>")
         print()
 
     if not args.skip_smoke and not args.print_only:
-        run_smoke()
+        run_smoke(win_py)
 
     print()
     print("=" * 62)
     print("完成。常用命令：")
-    print("  自检 : " + sys.executable + " " + str(ROOT / "scripts" / "mcp_smoke.py"))
-    print("  更新 : " + sys.executable + " " + str(ROOT / "scripts" / "update.py"))
+    py_hint = win_py or sys.executable
+    smoke_hint = as_windows_path(ROOT / "scripts" / "mcp_smoke.py") if os.name != "nt" else str(ROOT / "scripts" / "mcp_smoke.py")
+    upd_hint = as_windows_path(ROOT / "scripts" / "update.py") if os.name != "nt" else str(ROOT / "scripts" / "update.py")
+    print("  自检 : " + py_hint + " " + smoke_hint)
+    print("  更新 : " + py_hint + " " + upd_hint)
     print("  闭环 : 调 sdk_sync 工具，把 SDK 产物接到 ATK / Flash Tool")
     print("=" * 62)
     return 0
