@@ -20,9 +20,11 @@ REGISTRY_VERSION = 1
 DEFAULT_SETTINGS: dict = {
     "com": {
         "mode": "A",
-        "phys": "COM10",
-        "ctrl": "COM21",
-        "log_mirror": "COM4",
+        # 串口不写死：换一台机器 COM 号会变。由 install.py 探测后写入，
+        # 或运行时用 serial_list / guess_device_ports 查，再显式传给工具。
+        "phys": None,
+        "ctrl": None,
+        "log_mirror": None,
         "baud": 3000000,
     },
     # 重启帧保持 null：板级语义不同。注意 055a0300111101 是 RACE_SYSTEM_PMUOFF_MODE
@@ -623,6 +625,39 @@ def resolve_com(explicit: str | None = None) -> tuple[str, str, dict]:
         return str(explicit).strip(), mode, com
     port = com.get("ctrl") if mode == "B" else com.get("phys")
     return str(port or "").strip(), mode, com
+
+
+def com_missing(detail: str = "") -> dict:
+    """串口无法确定时的统一返回。
+
+    这类信息机器猜不出来（哪个物理口接的是设备，只有用户知道），
+    所以返回值里显式带 needs_user_input，提示调用方去问用户，
+    而不是自己反复探测或随便挑一个口试。
+    """
+    return {
+        "ok": False,
+        "error": (detail + " " if detail else "") + "串口没配置，无法自动确定是哪一个。",
+        "needs_user_input": True,
+        "ask_user": (
+            "本机串口无法自动判定哪个接的是设备。请把候选列表给用户，"
+            "让用户指定物理口（phys），再用 "
+            "tooldirs_update_settings('com', {'phys': 'COMx'}) 写入。"
+        ),
+        "how_to": [
+            "guess_device_ports() 拿候选：candidates=真实 USB 口，virtual=虚拟口（com0com 等，排除）",
+            "把 candidates 列给用户，问用户设备接的是哪个口",
+            "tooldirs_update_settings('com', {'phys': 'COMx'}) 落盘，或调用时直接传 com='COMx'",
+        ],
+    }
+
+
+def com_hint() -> str:
+    """串口没配时的提示。"""
+    return (
+        "还没配串口。先调 serial_list 或 guess_device_ports 查本机端口，"
+        "再用 tooldirs_update_settings('com', {'phys': 'COMx'}) 写入，"
+        "或在调用时直接传 port='COMx'。"
+    )
 
 
 def capability_paths() -> dict:

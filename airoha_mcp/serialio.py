@@ -137,6 +137,49 @@ def serial_list() -> dict:
     }
 
 
+def guess_device_ports() -> dict:
+    """猜哪个串口是真实设备（排除 com0com 虚拟口）。
+
+    实测特征：
+      - com0com 虚拟口：name 含 "com0com"，manufacturer 是 "Vyacheslav Frolov"，
+        或者干脆没有 manufacturer 且 name 就是 "COMn"
+      - 真实 USB 串口：manufacturer 有值（wch.cn / FTDI / Silicon Labs ...），
+        name 含 "USB" / 芯片型号（CH9111、CP210x、FT232 ...）
+
+    返回 candidates（真实设备候选）与 virtual（被排除的虚拟口），
+    让调用方决定是自动选还是让用户确认。
+    """
+    r = serial_list()
+    if not r.get("ok"):
+        return r
+
+    cands: list[dict] = []
+    virtual: list[dict] = []
+    for p in r.get("ports") or []:
+        port = str(p.get("port") or "").strip()
+        if not port:
+            continue
+        name = str(p.get("name") or "").lower()
+        mfr = str(p.get("manufacturer") or "").lower()
+        if "com0com" in name or "frolov" in mfr:
+            virtual.append(p)
+            continue
+        # 无 manufacturer 且名字就是纯 COMn -> 大概率是虚拟口/其它工具占位
+        if not mfr and name.strip() == port.lower():
+            virtual.append(p)
+            continue
+        cands.append(p)
+
+    return {
+        "ok": True,
+        "candidates": cands,
+        "virtual": virtual,
+        "all": r.get("ports") or [],
+        "count": len(cands),
+        "note": "candidates 是真实 USB 串口；virtual 是被排除的 com0com 等虚拟口。",
+    }
+
+
 def read_resp_pipe(pipe_name: str = "airoha_resp", timeout_ms: int = 3000,
                    max_bytes: int = 8192) -> dict:
     """读 Windows 命名管道里的设备响应字节。桥接协议 cmd.read_resp_pipe 使用。

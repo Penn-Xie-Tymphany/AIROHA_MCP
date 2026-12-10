@@ -243,6 +243,11 @@ def _send_reboot() -> dict:
         return {
             "ok": False,
             "reboot_sent": False,
+            "needs_user_input": True,
+            "ask_user": (
+                "重启帧是板级语义，只有用户知道目标板该发什么。"
+                "请先问用户，再用 tooldirs_update_settings 写入 reboot_frame / reboot_at。"
+            ),
             "warning": (
                 "未配置 reboot_frame / reboot_at，未发送重启指令。"
                 "重启帧是板级语义，通用默认是 null。ATK 官方命令表里 reboot 是 055a02001606（0x1606）；"

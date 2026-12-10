@@ -102,7 +102,7 @@ def session_start(
     # 默认用 phys（直连物理口）。log_mirror 是只读镜像口，LOG 工具连它握手会失败。
     target = (port or com.get("phys") or com.get("log_mirror") or "").strip()
     if not target:
-        return {"ok": False, "error": "没有指定串口，settings.com 里也没有 log_mirror/phys"}
+        return config.com_missing("没有指定串口，settings.com 里也没有 phys/log_mirror。")
 
     # 已有本会话在跑就直接返回状态，避免拉起第二个窗口抢串口。
     if _state.get("pid") and _alive(_state["pid"]):

@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from airoha_mcp.sdk import as_windows_path, detect_project  # noqa: E402
+from airoha_mcp import serialio  # noqa: E402
 
 CONFIG = ROOT / "config" / "tooldirs.json"
 SERVER = ROOT / "airoha_mcp" / "server.py"
@@ -253,7 +254,7 @@ def ensure_deps(target_python: str | None = None) -> bool:
     return False
 
 
-def write_registry(atk: Path, flash: Path) -> bool:
+def write_registry(atk: Path, flash: Path, phys_port: str | None = None) -> bool:
     """写 config/tooldirs.json：保留已有 settings，只更新 dirs / active。
 
     **路径一律存 Windows 形式**——server 是用 Windows Python 跑的，
@@ -287,6 +288,15 @@ def write_registry(atk: Path, flash: Path) -> bool:
 
     data["roots"] = sorted(roots)
     data["dirs"] = dirs
+
+    # 串口：探测到的设备口写进 settings.com.phys
+    if phys_port:
+        settings = dict(data.get("settings") or {})
+        com = dict(settings.get("com") or {})
+        com["phys"] = phys_port
+        settings["com"] = com
+        data["settings"] = settings
+
     active = dict(data.get("active") or {})
     active["atk"] = as_windows_path(atk) or str(atk)
     active["flash"] = as_windows_path(flash) or str(flash)
@@ -352,6 +362,7 @@ def main() -> int:
     ap.add_argument("--atk", help="ATK 目录（含 Airoha.Tool.Kit.exe）")
     ap.add_argument("--flash", help="Flash Tool 目录（含 AIROHA_Flash_Tool.exe）")
     ap.add_argument("--scan-root", action="append", default=[], help="额外扫描根目录")
+    ap.add_argument("--port", help="设备串口，如 COM10（不传则自动探测）")
     ap.add_argument("--print-only", action="store_true", help="只打印配置，不写文件")
     ap.add_argument("--wsl", action="store_true", help="生成 WSL 客户端配置")
     ap.add_argument("--windows-python", help="跑 MCP server 的 Windows Python 路径（WSL 下必填）")
@@ -374,7 +385,7 @@ def main() -> int:
 
     # ---- [1/5] 项目检测：不在 SDK 项目内直接拒绝 ----
     print()
-    print("[1/5] 检查是否在 AIROHA SDK 项目内")
+    print("[1/6] 检查是否在 AIROHA SDK 项目内")
     project_root = Path(args.project).resolve() if args.project else Path.cwd().resolve()
     det = detect_project(project_root)
     print("  项目目录: " + str(project_root))
@@ -389,7 +400,7 @@ def main() -> int:
 
     # ---- [2/5] 依赖 ----
     print()
-    print("[2/5] 依赖检查")
+    print("[2/6] 依赖检查")
     # server 必须跑在 Windows Python 上（UIA/COM 只有 Windows 有）
     win_py = find_windows_python(args.windows_python)
     if os.name == "nt":
@@ -413,7 +424,7 @@ def main() -> int:
 
     # ---- [3/5] 探测工具：找不到就终止 ----
     print()
-    print("[3/5] 探测官方工具目录")
+    print("[3/6] 探测官方工具目录")
     extra = [Path(x) for x in args.scan_root]
     atk_cands = scan_for(ATK_MARKERS, extra, project_root)
     flash_cands = scan_for(FLASH_MARKERS, extra, project_root)
@@ -442,17 +453,61 @@ def main() -> int:
     print("  ATK       : " + str(atk))
     print("  Flash Tool: " + str(flash))
 
-    # ---- [4/5] 写注册表 ----
+    # ---- [4/6] 探测串口：不写死，按 USB 特征自动推荐 ----
     print()
-    print("[4/5] 写注册表")
+    print("[4/6] 探测设备串口")
+    phys_port = None
+    try:
+        gp = serialio.guess_device_ports()
+    except Exception as exc:  # noqa: BLE001
+        gp = {"ok": False, "error": str(exc)}
+    if gp.get("ok"):
+        cands = gp.get("candidates") or []
+        virtual = gp.get("virtual") or []
+        print("  真实 USB 串口 " + str(len(cands)) + " 个，虚拟口 " + str(len(virtual)) + " 个（已排除）")
+        for c in cands:
+            print("     - " + str(c.get("port")) + "  " + str(c.get("name"))[:50])
+        if len(cands) == 1:
+            phys_port = str(cands[0].get("port"))
+            print("  [ok] 自动选中 " + phys_port)
+        elif len(cands) > 1:
+            print("  有多个候选，请选择：")
+            for i, c in enumerate(cands, 1):
+                print("    " + str(i) + ". " + str(c.get("port")) + "  " + str(c.get("name"))[:40])
+            try:
+                raw = input("  输入编号（回车跳过，稍后手动配）: ").strip()
+                if raw:
+                    idx = int(raw) - 1
+                    if 0 <= idx < len(cands):
+                        phys_port = str(cands[idx].get("port"))
+            except (ValueError, EOFError, KeyboardInterrupt):
+                pass
+            if phys_port:
+                print("  [ok] 已选 " + phys_port)
+            else:
+                print("  [!] 未选择，稍后可用 tooldirs_update_settings 配")
+                print("      不确定就问用户，别随便挑一个口试")
+        else:
+            print("  [!] 没找到真实 USB 串口（设备没插？）")
+            print("      插好设备后重跑，或用 --port COMx 指定")
+            print("      若仍不确定：直接问用户设备接的是哪个口，不要自己猜")
+    else:
+        print("  [!] 串口探测失败: " + str(gp.get("error")))
+    if args.port:
+        phys_port = args.port
+        print("  用 --port 指定: " + phys_port)
+
+    # ---- [5/6] 写注册表 ----
+    print()
+    print("[5/6] 写注册表")
     if args.print_only:
         print("  (--print-only，跳过写入)")
-    elif not write_registry(atk, flash):
+    elif not write_registry(atk, flash, phys_port):
         return 4
 
     # ---- [5/5] 配置 + 自检 ----
     print()
-    print("[5/5] 生成 MCP 配置")
+    print("[6/6] 生成 MCP 配置")
     print()
     print("把下面这段加进 MCP 客户端配置（Claude Code / Cursor / 其它）：")
     print()

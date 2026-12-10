@@ -268,7 +268,7 @@ def _inject(at, hex_text, com, read_back_ms, handshake, dchs, flag: str) -> dict
         return {"ok": False, "error": "read_back_ms 不能为负"}
     port, mode, com_cfg = config.resolve_com(com)
     if not port:
-        return {"ok": False, "error": "没有可用串口。请在 settings.com 配置 phys/ctrl，或显式传 com"}
+        return config.com_missing("没有可用串口。")
     exe, err = _live_tool("airoha_inject.exe")
     if err:
         return err
@@ -314,7 +314,7 @@ def device_reliable_send(at: str | None = None, hex: str | None = None,
         return {"ok": False, "error": "retry 与 timeout_ms 必须 >= 1"}
     port, mode, _com_cfg = config.resolve_com(com)
     if not port:
-        return {"ok": False, "error": "没有可用串口。请配置 settings.com 或显式传 com"}
+        return config.com_missing("没有可用串口。")
     script, err = _live_tool("send_reliable_com.ps1")
     if err:
         return err

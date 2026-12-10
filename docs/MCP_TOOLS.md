@@ -12,6 +12,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...
 
 串口选择：参数里的 `com` 省略时读 `settings.com`。模式 A 用 `phys`，模式 B 用 `ctrl`。见 [TOOLDIRS.md](TOOLDIRS.md)。
 
+### 机器猜不出来的时候：问用户
+
+有些信息只有人知道（设备插在哪个口、目标板的重启帧是什么）。这类工具**不会**自己挑个值硬试，而是返回：
+
+```json
+{
+  "ok": false,
+  "error": "串口没配置，无法自动确定是哪一个。",
+  "needs_user_input": true,
+  "ask_user": "请把候选列表给用户，让用户指定物理口（phys）……",
+  "how_to": ["guess_device_ports() 拿候选……", "把 candidates 列给用户……", "tooldirs_update_settings('com', {'phys': 'COMx'})"]
+}
+```
+
+看到 `needs_user_input: true` 就**停下来问用户**：不要重复调用、不要猜、不要换着参数试。一直自己弄最费时间。
+
+| 场景 | 工具 | 正确做法 |
+|---|---|---|
+| 串口没配 / 有多个候选 | `device_send_at`、`device_reliable_send`、`log_session_start` | `guess_device_ports()` 列候选 → 问用户 → `tooldirs_update_settings('com', {'phys': 'COMx'})` |
+| 重启帧未知 | `flash_run(reboot=true)` | `reboot_frame` 默认 `null`，问用户板子的重启帧再写注册表 |
+| 不确定是哪个 SDK 项目 | `sdk_detect` / `sdk_artifacts` | 把扫到的路径列给用户确认，别默认取第一个 |
+
+`scripts/install.py` 的 `[4/6]` 步同一条规则：**恰好一个**真实 USB 串口才自动选中；多个就交互问；零个就提示「去问用户」。
+
 下面标了 **会操作硬件** 的工具会打开串口、点烧录、启 GUI 或跑官方 Console。冒烟测试不会调用它们。
 
 ---

@@ -207,6 +207,7 @@ log_session_stop()
 - **Wireshark 省不掉**：它是 pcapng 的必需消费者（杀掉后日志立即停止），只能最小化
 - **btapi 直连只能发命令，不能抓日志**：调试日志会丢字节（59% 完整），回调签名未探明
 - **重启帧是板级语义**：默认 `null`，`0x1111` 是关机不是重启（见 [docs/TOOLDIRS.md](docs/TOOLDIRS.md)）
+- **猜不出来的就问用户**：串口、重启帧这类只有人知道的信息，工具返回 `needs_user_input: true` 并停下，不硬试
 
 完整记录见 [docs/ATK_SILENT_AND_DIRECT_API.md](docs/ATK_SILENT_AND_DIRECT_API.md)。
 
