@@ -693,7 +693,7 @@ def _tasklist_cached(ttl: float = 5.0) -> str:
     try:
         import subprocess as _sp  # noqa: PLC0415
 
-        out = _sp.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, timeout=15)
+        out = _sp.run([util.win_bin("tasklist"), "/FO", "CSV", "/NH"], capture_output=True, timeout=15)
         text = out.stdout.decode("gbk", errors="replace")
     except Exception:  # noqa: BLE001
         return _TASKLIST_CACHE["text"]
@@ -834,7 +834,7 @@ def quiet_step(guard_hwnd: int = 0) -> dict:
 def running_atk_pids() -> list[int]:
     """当前所有 Airoha.Tool.Kit.exe 的 pid。"""
     out = util.run_cmd(
-        ["tasklist", "/FI", "IMAGENAME eq Airoha.Tool.Kit.exe", "/FO", "CSV", "/NH"],
+        [util.win_bin("tasklist"), "/FI", "IMAGENAME eq Airoha.Tool.Kit.exe", "/FO", "CSV", "/NH"],
         timeout=15,
     )
     pids: list[int] = []

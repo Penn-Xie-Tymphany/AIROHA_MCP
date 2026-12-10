@@ -17,7 +17,9 @@
 > 1. 先确认当前目录是 AIROHA SDK 项目：有 `build.sh` 和 `out/` 目录，
 >    且 `mcu/`、`common/`、`dsp/` 至少有一个。**不是的话先问我项目在哪**，
 >    用 `--project "项目路径"` 指定，不要在项目外装。
-> 2. `git clone https://github.com/Penn-Xie-Tymphany/AIROHA_MCP.git <你选的路径>/airoha-mcp`（路径随意，记住它）
+> 2. 克隆仓库（**优先 SSH**，HTTPS 在没配凭据时会要求登录）：
+>    `git clone git@github.com:Penn-Xie-Tymphany/AIROHA_MCP.git <你选的路径>/airoha-mcp`
+>    没有 SSH key 就用 HTTPS：`git clone https://github.com/Penn-Xie-Tymphany/AIROHA_MCP.git <路径>/airoha-mcp`
 > 3. 在**项目目录**里运行：`python <clone下来的路径>/scripts/install.py`
 >    - 它会自动找 ATK（含 `Airoha.Tool.Kit.exe`）和 Flash Tool（含 `AIROHA_Flash_Tool.exe`）
 >    - **两个都找不到、或只找到一个，它会直接终止**（退出码 2/3），不会装半残
@@ -39,6 +41,26 @@
 > 不做自动更新。什么时候更新由你决定，避免用到一半被换掉。
 
 ---
+
+## 平台支持
+
+| 场景 | 支持 | 说明 |
+|---|---|---|
+| Windows（项目 + 工具都在 Windows） | ✅ 完整 | 推荐用法 |
+| WSL 里的项目 + Windows 工具 | ✅ 完整 | 产物复制到 `_mcp_sync`，路径自动转换 |
+| WSL 里跑 MCP server | ❌ | 日志会话 / GUI 发令依赖 Windows COM（UIA），WSL Python 跑不了 |
+
+**关键**：`install.py` 可以在 WSL 里跑（做项目检测和产物同步），但 **MCP server 必须用
+Windows Python 启动**。安装脚本会自动探测 Windows Python；找不到时会打印占位符并提示
+用 `--windows-python` 指定。
+
+```bash
+# WSL 里安装时显式指定 Windows Python
+python3 scripts/install.py --windows-python /mnt/c/Users/<你>/.../python.exe
+```
+
+WSL 下 `powershell` / `tasklist` 会自动用绝对路径调用（`/mnt/c/Windows/System32/...`），
+不依赖 PATH 里有没有 Windows 目录。
 
 ## 前置条件
 
@@ -178,6 +200,7 @@ interop 调 Windows Python。`install.py --wsl` 会生成这种配置：
 | [docs/ATK_GUI_AUTOMATION.md](docs/ATK_GUI_AUTOMATION.md) | UIA 自动化：控件表 + 8 个坑 |
 | [docs/ATK_SILENT_AND_DIRECT_API.md](docs/ATK_SILENT_AND_DIRECT_API.md) | 静默方案 + btapi 直连调研 |
 | [docs/HW_TEST_REPORT.md](docs/HW_TEST_REPORT.md) | 硬件实测记录（重启原因日志） |
+| [docs/WSL_COMPAT_FIXES.md](docs/WSL_COMPAT_FIXES.md) | WSL 真实环境 7 个问题的根因与修复 |
 
 ---
 

@@ -289,7 +289,7 @@ def _execute(reboot: bool, dry_run: bool, keep_open: bool, no_launch: bool,
         reboot_delay = float(settings.get("reboot_delay") or 7.0)
     if wait is None:
         wait = float(settings.get("wait") or 1.0)
-    argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)]
+    argv = [util.win_bin("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)]
     if no_launch:
         argv.append("-NoLaunch")
     if keep_open:

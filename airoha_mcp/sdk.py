@@ -34,7 +34,6 @@ def detect_wsl_distro() -> str:
     try:
         raw = Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
         if "microsoft" in raw:
-            # 退而求其次：枚举 \wsl.localhost\ 下的目录
             base = Path("//wsl.localhost")
             if base.is_dir():
                 for child in base.iterdir():
@@ -45,31 +44,76 @@ def detect_wsl_distro() -> str:
     return "Ubuntu-24.04"
 
 
+def _is_linux() -> bool:
+    return os.name != "nt"
+
+
+_DRIVE_RE = re.compile(r"^([A-Za-z]):[/\\](.*)$")
+_UNC_WSL_RE = re.compile(r"^//wsl[.$]/[^/]+(/.*)$")
+
+
 def normalize_path(path: str | Path | None) -> Path | None:
-    r"""把各种形式的路径规范成 Windows 能访问的 Path。
+    r"""把路径规范成**当前 Python 能实际打开**的形式。
 
-    支持三种输入：
-      - Windows 路径：D:\work\x
-      - WSL 挂载路径：/mnt/d/work/x        -> D:/work/x
-      - WSL 内部路径：/home/user/project   -> //wsl.localhost/<distro>/home/user/project
+    读文件必须用这个：WSL 里的 Python 打不开 //wsl.localhost/...，
+    Windows 里的 Python 打不开 /home/...。按运行平台分别处理：
 
-    这样"项目在 WSL 里、工具在 Windows 上"也能正确读到产物。
+    Windows Python:
+      /mnt/d/work/x   -> D:/work/x
+      /home/u/proj    -> //wsl.localhost/<distro>/home/u/proj
+    Linux/WSL Python:
+      D:/work/x       -> /mnt/d/work/x
+      //wsl.localhost/<d>/home/u/proj -> /home/u/proj
+      /home/u/proj    -> 原样
     """
     if path is None:
         return None
     s = str(path).strip().strip('"')
     if not s:
         return None
-    # /mnt/<drive>/... -> <DRIVE>:/...
+
+    if _is_linux():
+        m = _DRIVE_RE.match(s)
+        if m:
+            return Path("/mnt/" + m.group(1).lower() + "/" + m.group(2).replace("\\", "/"))
+        m = _UNC_WSL_RE.match(s)
+        if m:
+            return Path(m.group(1))
+        return Path(s)
+
+    # Windows Python
     if s.startswith("/mnt/") and len(s) > 6 and s[5].isalpha() and s[6] in "/\\":
-        drive = s[5].upper()
-        rest = s[6:].replace("\\", "/")
-        return Path(drive + ":" + rest)
-    # 其它 POSIX 绝对路径 -> UNC
+        return Path(s[5].upper() + ":" + s[6:].replace("\\", "/"))
     if s.startswith("/") and not s.startswith("//"):
-        distro = detect_wsl_distro()
-        return Path("//wsl.localhost/" + distro + s)
+        return Path("//wsl.localhost/" + detect_wsl_distro() + s)
     return Path(s)
+
+
+def as_windows_path(path: str | Path | None) -> str | None:
+    r"""把路径转成**Windows 工具能读**的形式（写进 ATK/Flash 的 INI 时用）。
+
+    不管当前 Python 跑在哪，都返回 Windows 可识别的路径：
+      /mnt/d/work/x   -> D:\work\x
+      /home/u/proj    -> \\wsl.localhost\<distro>\home\u\proj
+      D:/work/x       -> D:\work\x
+    """
+    if path is None:
+        return None
+    s = str(path).strip().strip('"')
+    if not s:
+        return None
+
+    m = _DRIVE_RE.match(s)
+    if m:
+        return m.group(1).upper() + ":\\" + m.group(2).replace("/", "\\")
+    m = re.match(r"^/mnt/([A-Za-z])/(.*)$", s)
+    if m:
+        return m.group(1).upper() + ":\\" + m.group(2).replace("/", "\\")
+    if s.startswith("//wsl.localhost/") or s.startswith("//wsl$/"):
+        return s.replace("/", "\\")
+    if s.startswith("/"):
+        return "\\\\wsl.localhost\\" + detect_wsl_distro() + s.replace("/", "\\")
+    return s.replace("/", "\\")
 
 
 def detect_project(path: str | Path | None = None) -> dict:
@@ -224,13 +268,16 @@ def sync_msgid_bins(mcu_bin: str | None = None, dsp_bin: str | None = None) -> d
 
     updates: dict[str, str] = {}
     if mcu_bin:
-        if not Path(mcu_bin).is_file():
+        src = normalize_path(mcu_bin)
+        if src is None or not src.is_file():
             return {"ok": False, "error": f"mcu bin 不存在: {mcu_bin}"}
-        updates["msgid_logbin0_history0"] = str(mcu_bin)
+        # 写进 INI 的必须是 Windows 工具能读的形式（不是 /mnt/... 或 /home/...）
+        updates["msgid_logbin0_history0"] = as_windows_path(src)
     if dsp_bin:
-        if not Path(dsp_bin).is_file():
+        src = normalize_path(dsp_bin)
+        if src is None or not src.is_file():
             return {"ok": False, "error": f"dsp bin 不存在: {dsp_bin}"}
-        updates["msgid_logbin1_history0"] = str(dsp_bin)
+        updates["msgid_logbin1_history0"] = as_windows_path(src)
     if not updates:
         return {"ok": False, "error": "至少给一个 bin 路径"}
 
@@ -258,12 +305,14 @@ def sync_flash_cfg(cfg_path: str | None = None) -> dict:
         return {"ok": False, "error": f"找不到 {ini}"}
     if not cfg_path:
         return {"ok": False, "error": "cfg_path 不能为空"}
-    if not Path(cfg_path).is_file():
+    src = normalize_path(cfg_path)
+    if src is None or not src.is_file():
         return {"ok": False, "error": f"烧录配置不存在: {cfg_path}"}
-    result = _replace_ini_value(ini, {"cfg_path": str(cfg_path)})
+    win_path = as_windows_path(src)
+    result = _replace_ini_value(ini, {"cfg_path": win_path})
     if not result.get("ok"):
         return result
-    return {"ok": True, "config_ini": str(ini), "cfg_path": str(cfg_path),
+    return {"ok": True, "config_ini": str(ini), "cfg_path": win_path,
             "changed": result.get("changed")}
 
 

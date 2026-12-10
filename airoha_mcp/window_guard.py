@@ -202,7 +202,7 @@ def _tasklist_text(ttl: float = 2.0) -> str:
     now = time.time()
     if _TASKLIST["text"] and now - _TASKLIST["ts"] < ttl:
         return _TASKLIST["text"]
-    result = util.run_cmd(["tasklist", "/FO", "CSV", "/NH"], timeout=15)
+    result = util.run_cmd([util.win_bin("tasklist"), "/FO", "CSV", "/NH"], timeout=15)
     text = result.get("stdout") or ""
     _TASKLIST.update({"text": text, "ts": now})
     return text

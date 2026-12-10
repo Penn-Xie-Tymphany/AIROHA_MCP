@@ -36,6 +36,46 @@ def decode_output(data: bytes | None) -> str:
             return data.decode("utf-8", errors="replace")
 
 
+def is_wsl() -> bool:
+    """当前 Python 是不是跑在 WSL 里。"""
+    if os.name == "nt":
+        return False
+    try:
+        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        return False
+
+
+_WSL_WIN_BINS = {
+    "powershell": "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+    "tasklist": "/mnt/c/Windows/System32/tasklist.exe",
+    "taskkill": "/mnt/c/Windows/System32/taskkill.exe",
+    "cmd": "/mnt/c/Windows/System32/cmd.exe",
+    "wmic": "/mnt/c/Windows/System32/wbem/WMIC.exe",
+    "reg": "/mnt/c/Windows/System32/reg.exe",
+}
+
+
+def win_bin(name: str) -> str:
+    """Windows 工具的可执行路径。
+
+    WSL 里有两个坑：
+    1. PATH 里常常没有 /mnt/c/Windows/...（appendWindowsPath 被关掉），
+       直接叫 `powershell` 会报"找不到程序"；
+    2. 就算 PATH 有，也常需要 .exe 后缀。
+    所以这里优先返回**绝对路径**，找不到再退回 `name.exe`。
+    """
+    if os.name == "nt" or not is_wsl():
+        return name
+    key = name.lower()
+    if key.endswith(".exe"):
+        key = key[:-4]
+    cand = _WSL_WIN_BINS.get(key)
+    if cand and Path(cand).is_file():
+        return cand
+    return name if name.lower().endswith(".exe") else name + ".exe"
+
+
 def run_cmd(argv: list[str], timeout: float, cwd: str | None = None) -> dict:
     """运行外部命令。capture_output、超时、统一解码。
 
@@ -92,7 +132,7 @@ def powershell_file(ps1: str, extra: list[str] | None, timeout: float,
                     cwd: str | None = None) -> dict:
     """用固定参数调用 .ps1。本仓库不编写 ps1，只调用官方目录里的脚本。"""
     argv = [
-        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        win_bin("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", ps1,
     ]
     if extra:
@@ -103,7 +143,7 @@ def powershell_file(ps1: str, extra: list[str] | None, timeout: float,
 def powershell_command(script: str, timeout: float, cwd: str | None = None) -> dict:
     """一次性 PowerShell 命令（没有对应 .ps1 时使用，例如枚举串口）。"""
     argv = [
-        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        win_bin("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-Command", script,
     ]
     return run_cmd(argv, timeout=timeout, cwd=cwd)
@@ -112,7 +152,7 @@ def powershell_command(script: str, timeout: float, cwd: str | None = None) -> d
 def process_running(image: str, timeout: float = 10) -> dict:
     """用 tasklist 判断某个 exe 是否在跑。image 例如 serial_bridge.exe。"""
     result = run_cmd(
-        ["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
+        [win_bin("tasklist"), "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
         timeout=timeout,
     )
     text = ((result.get("stdout") or "") + "\n" + (result.get("stderr") or "")).strip()
@@ -140,7 +180,7 @@ def pid_running(pid: int, timeout: float = 10) -> bool:
     if pid <= 0:
         return False
     result = run_cmd(
-        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+        [win_bin("tasklist"), "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
         timeout=timeout,
     )
     text = (result.get("stdout") or "").lower()

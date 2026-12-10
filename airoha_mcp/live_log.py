@@ -330,7 +330,7 @@ def log_start(filter: str | None = None) -> dict:
         return err
     script = _launcher_script(folder)
     if script is not None:
-        argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        argv = [util.win_bin("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", str(script)]
         source = "legacy/airoha_live.ps1 (工作区修正副本)"
     else:
