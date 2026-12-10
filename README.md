@@ -221,8 +221,6 @@ log_session_stop()
 | [docs/REGISTER.md](docs/REGISTER.md) | 各 MCP 客户端的配置写法 |
 | [docs/ATK_GUI_AUTOMATION.md](docs/ATK_GUI_AUTOMATION.md) | UIA 自动化：控件表 + 8 个坑 |
 | [docs/ATK_SILENT_AND_DIRECT_API.md](docs/ATK_SILENT_AND_DIRECT_API.md) | 静默方案 + btapi 直连调研 |
-| [docs/HW_TEST_REPORT.md](docs/HW_TEST_REPORT.md) | 硬件实测记录（重启原因日志） |
-| [docs/WSL_COMPAT_FIXES.md](docs/WSL_COMPAT_FIXES.md) | WSL 真实环境 7 个问题的根因与修复 |
 
 ---
 
