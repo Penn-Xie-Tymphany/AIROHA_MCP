@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AIROHA MCP 更新：拉代码 -> 装依赖 -> 检查注册表 -> 自检。
+"""AIROHA Tool MCP 更新：拉代码 -> 装依赖 -> 检查注册表 -> 自检。
 
 用法：
     python scripts/update.py                 # 完整更新
@@ -106,7 +106,7 @@ def check_registry() -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="AIROHA MCP 更新器")
+    ap = argparse.ArgumentParser(description="AIROHA Tool MCP 更新器")
     ap.add_argument("--check", action="store_true", help="只检查更新，不执行")
     ap.add_argument("--no-pull", action="store_true", help="不拉代码")
     ap.add_argument("--force", action="store_true", help="有本地改动也强制更新（先 stash）")
@@ -114,7 +114,7 @@ def main() -> int:
     args = ap.parse_args()
 
     print("=" * 60)
-    print("AIROHA MCP 更新")
+    print("AIROHA Tool MCP 更新")
     print("=" * 60)
     print(f"仓库: {ROOT}")
 

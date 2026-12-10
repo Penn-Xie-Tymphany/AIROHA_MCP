@@ -1,4 +1,6 @@
-# AIROHA MCP
+# AIROHA Tool MCP
+
+`github.com/Penn-Xie-Tymphany/airoha_tool_mcp`
 
 把 AIROHA 官方调试工具（ATK Toolkit / Flash Tool / Logging Tool / Console）包成 MCP 工具，
 让 AI 在 AIROHA SDK 项目里直接跑「编译 → 烧录 → 抓日志 → 看设备怎么处理指令」。
@@ -8,11 +10,11 @@ GUI 全程最小化、不抢焦点，可以边打字边让 AI 干活。
 
 把下面这段整段发给你的 AI Agent：
 
-> 帮我装 AIROHA MCP。
+> 帮我装 AIROHA Tool MCP。
 >
 > 1. 必须在 **AIROHA SDK 项目目录**里装（有 `build.sh` + `out/`，`mcu/`、`common/`、`dsp/` 至少一个）。
 >    不是的话先问我项目在哪，用 `--project` 指定，不要在项目外装。
-> 2. `git clone git@github.com:Penn-Xie-Tymphany/AIROHA_MCP.git <路径>/airoha-mcp`
+> 2. `git clone git@github.com:Penn-Xie-Tymphany/airoha_tool_mcp.git <路径>/airoha_tool_mcp`
 >    （没配 SSH 就用 HTTPS 那个地址）
 > 3. 找到本机真正的 Windows Python（**排除 `WindowsApps` 下的商店 stub**）。
 > 4. 在项目目录跑：

@@ -11,7 +11,7 @@
   "mcpServers": {
     "airoha": {
       "command": "python",
-      "args": ["D:\\work\\PPAC_BLE_CMD_TEST\\airoha_mcp\\server.py"]
+      "args": ["<仓库路径>\\airoha_mcp\\server.py"]
     }
   }
 }
@@ -38,7 +38,7 @@ run_mcp.bat
 也可以命令行加入用户配置：
 
 ```bat
-claude mcp add airoha -- python D:\work\PPAC_BLE_CMD_TEST\airoha_mcp\server.py
+claude mcp add airoha -- python <仓库路径>\airoha_mcp\server.py
 ```
 
 具体子命令以你安装的 Claude Code 版本的 `claude mcp --help` 为准。要点只有三个：传输 stdio、command 是 python、args 是 `server.py` 的绝对路径。
@@ -51,7 +51,7 @@ claude mcp add airoha -- python D:\work\PPAC_BLE_CMD_TEST\airoha_mcp\server.py
 
 - Name: `airoha`
 - Command: `python`
-- Args: `D:\work\PPAC_BLE_CMD_TEST\airoha_mcp\server.py`
+- Args: `<仓库路径>\airoha_mcp\server.py`
 
 保存后在 MCP 面板里看工具列表，数量应不少于 25。烧录和 `device_send_*` 会操作硬件，接到对话里之前先看 [MCP_TOOLS.md](MCP_TOOLS.md) 里标了「会操作硬件」的条目。
 
@@ -61,7 +61,7 @@ DSH、以及任何读取 `mcpServers` JSON 的客户端，用同一段配置即�
 
 - type: `stdio`（有的客户端默认就是 stdio，可省略）
 - command: `python`
-- args: `["D:\\work\\PPAC_BLE_CMD_TEST\\airoha_mcp\\server.py"]`
+- args: `["<仓库路径>\\airoha_mcp\\server.py"]`
 
 没有独立的 URL、没有 SSE。环境变量可选：
 

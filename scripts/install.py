@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AIROHA MCP 一键安装。
+"""AIROHA Tool MCP 一键安装。
 
 设计原则（按实际使用场景）：
 1. **必须在 AIROHA SDK 项目内运行** —— 本工具服务于"编译 -> 烧录 -> 抓日志"闭环，
@@ -357,7 +357,7 @@ def run_smoke(python_exe: str | None = None) -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="AIROHA MCP 安装器")
+    ap = argparse.ArgumentParser(description="AIROHA Tool MCP 安装器")
     ap.add_argument("--project", help="AIROHA SDK 项目目录（默认当前目录）")
     ap.add_argument("--atk", help="ATK 目录（含 Airoha.Tool.Kit.exe）")
     ap.add_argument("--flash", help="Flash Tool 目录（含 AIROHA_Flash_Tool.exe）")
@@ -371,7 +371,7 @@ def main() -> int:
     args = ap.parse_args()
 
     print("=" * 62)
-    print("AIROHA MCP 安装")
+    print("AIROHA Tool MCP 安装")
     print("=" * 62)
     print("仓库位置 : " + str(ROOT))
     print("Python   : " + sys.executable)
