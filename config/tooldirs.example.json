@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "roots": [
+    "<官方工具根目录，例如 D:\\work\u0007iroha_all>"
+  ],
+  "dirs": [
+    {
+      "path": "<ATK 目录，含 Airoha.Tool.Kit.exe>",
+      "type": "atk",
+      "alias": "atk-<版本>",
+      "enabled": true
+    },
+    {
+      "path": "<Flash Tool 目录，含 AIROHA_Flash_Tool.exe>",
+      "type": "flash",
+      "alias": "flash-<版本>",
+      "enabled": true
+    }
+  ],
+  "active": {
+    "atk": "<ATK 目录>",
+    "flash": "<Flash Tool 目录>"
+  },
+  "settings": {
+    "com": {
+      "mode": "A",
+      "phys": "COM10",
+      "ctrl": "COM21",
+      "log_mirror": "COM4",
+      "baud": 3000000
+    },
+    "reboot_frame": null,
+    "reboot_at": null,
+    "flash": {
+      "reboot_delay": 7.0,
+      "wait": 1.0,
+      "timeout_sec": 90
+    }
+  }
+}

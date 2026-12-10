@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""AIROHA MCP 一键安装。
+
+设计原则（按实际使用场景）：
+1. **必须在 AIROHA SDK 项目内运行** —— 本工具服务于"编译 -> 烧录 -> 抓日志"闭环，
+   不在项目里没有意义，直接拒绝。
+2. **找不到 ATK / Flash Tool 就终止** —— 不"提示后继续"装个半残的。
+3. **不假设盘符和路径** —— 项目可能在 D:/E:/U 盘，也可能在 WSL 里。
+
+用法：
+    cd <AIROHA SDK 项目目录>
+    python <本仓库>/scripts/install.py
+    python scripts/install.py --project "D:/work/airoha-sdk-5xy"
+    python scripts/install.py --atk "..." --flash "..."     # 显式指定工具
+    python scripts/install.py --print-only                  # 只看配置不写文件
+    python scripts/install.py --wsl                         # 生成 WSL 客户端配置
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from airoha_mcp.sdk import detect_project  # noqa: E402
+
+CONFIG = ROOT / "config" / "tooldirs.json"
+SERVER = ROOT / "airoha_mcp" / "server.py"
+REQUIREMENTS = ROOT / "requirements.txt"
+
+ATK_MARKERS = ("Airoha.Tool.Kit.exe", "Airoha.Console.exe")
+FLASH_MARKERS = ("AIROHA_Flash_Tool.exe",)
+
+
+# ---------------------------------------------------------------- 路径探测
+
+
+def is_wsl() -> bool:
+    try:
+        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        return False
+
+
+def to_wsl_path(path: Path) -> str:
+    """D:/work/x -> /mnt/d/work/x"""
+    s = str(path).replace("\\", "/")
+    if len(s) > 1 and s[1] == ":":
+        return "/mnt/" + s[0].lower() + s[2:]
+    return s
+
+
+def candidate_roots(project_root: Path | None) -> list[Path]:
+    """候选扫描根目录，不写死盘符。
+
+    顺序：环境变量 -> 项目同级/父级 -> 用户目录 -> 各盘符常见位置。
+    """
+    roots: list[Path] = []
+    for env in ("AIROHA_TOOL_ROOT", "AIROHA_ROOT"):
+        raw = os.environ.get(env)
+        if raw:
+            roots.append(Path(raw))
+
+    if project_root is not None:
+        roots.append(project_root.parent)
+        roots.append(project_root.parent / "airoha_all")
+        roots.append(project_root / "tools")
+        roots.append(project_root.parent / "tools")
+
+    roots.append(Path.home() / "airoha_all")
+    roots.append(Path.home() / "AIROHA")
+    for drive in ("C:", "D:", "E:", "F:", "G:"):
+        roots.append(Path(drive + "/airoha_all"))
+        roots.append(Path(drive + "/AIROHA"))
+    roots.append(Path("C:/Program Files/AIROHA"))
+    roots.append(Path("C:/Program Files (x86)/AIROHA"))
+
+    seen, out = set(), []
+    for r in roots:
+        key = str(r).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
+def has_markers(path: Path, markers: tuple[str, ...]) -> bool:
+    try:
+        return path.is_dir() and any((path / m).is_file() for m in markers)
+    except OSError:
+        return False
+
+
+def scan_for(markers: tuple[str, ...], extra: list[Path],
+             project_root: Path | None = None) -> list[Path]:
+    """在候选根目录下扫两层，找带特征文件的目录。"""
+    found: list[Path] = []
+    for root in list(extra) + candidate_roots(project_root):
+        if not root.is_dir():
+            continue
+        if has_markers(root, markers):
+            found.append(root)
+            continue
+        try:
+            children = sorted(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not child.is_dir():
+                continue
+            if has_markers(child, markers):
+                found.append(child)
+                continue
+            try:
+                for grand in sorted(child.iterdir()):
+                    if has_markers(grand, markers):
+                        found.append(grand)
+            except OSError:
+                continue
+
+    seen, out = set(), []
+    for p in found:
+        key = str(p).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def choose(candidates: list[Path], label: str, explicit: str | None) -> Path | None:
+    if explicit:
+        p = Path(explicit)
+        if p.is_dir() and has_markers(p, ATK_MARKERS if label == "ATK" else FLASH_MARKERS):
+            return p
+        print("  [!] 指定的 " + label + " 目录无效: " + str(p))
+        return None
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    print()
+    print("找到多个 " + label + " 目录：")
+    for i, c in enumerate(candidates, 1):
+        print("  " + str(i) + ". " + str(c))
+    try:
+        raw = input("输入编号（回车默认 1）: ").strip() or "1"
+        idx = int(raw) - 1
+        if 0 <= idx < len(candidates):
+            return candidates[idx]
+    except (ValueError, EOFError, KeyboardInterrupt):
+        pass
+    print("  [!] 输入无效，用第一个")
+    return candidates[0]
+
+
+# ---------------------------------------------------------------- 安装动作
+
+
+def ensure_deps() -> bool:
+    try:
+        import mcp  # noqa: F401
+        print("  [ok] mcp 已安装")
+        return True
+    except ImportError:
+        pass
+    if not REQUIREMENTS.is_file():
+        print("  [!] 找不到 requirements.txt")
+        return False
+    print("  安装依赖中 ...")
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  [!] 依赖安装失败：")
+        print((r.stderr or r.stdout or "")[-800:])
+        return False
+    print("  [ok] 依赖安装完成")
+    return True
+
+
+def write_registry(atk: Path, flash: Path) -> bool:
+    """写 config/tooldirs.json：保留已有 settings，只更新 dirs / active。"""
+    try:
+        from airoha_mcp.config import DEFAULT_SETTINGS
+    except Exception:  # noqa: BLE001
+        DEFAULT_SETTINGS = {}
+
+    data = {"version": 1, "roots": [], "dirs": [], "active": {},
+            "settings": copy.deepcopy(DEFAULT_SETTINGS)}
+    if CONFIG.is_file():
+        try:
+            data = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+            print("  [ok] 已有注册表，保留 settings")
+        except Exception:  # noqa: BLE001
+            print("  [!] 现有注册表无法解析，将重建")
+
+    roots = set(data.get("roots") or [])
+    dirs = [d for d in (data.get("dirs") or []) if isinstance(d, dict)]
+    existing = {str(d.get("path", "")).lower() for d in dirs}
+
+    for path, kind in ((atk, "atk"), (flash, "flash")):
+        p = str(path)
+        if p.lower() in existing:
+            continue
+        dirs.append({"path": p, "type": kind, "enabled": True, "label": path.name})
+        existing.add(p.lower())
+        roots.add(str(path.parent))
+
+    data["roots"] = sorted(roots)
+    data["dirs"] = dirs
+    active = dict(data.get("active") or {})
+    active["atk"] = str(atk)
+    active["flash"] = str(flash)
+    data["active"] = active
+
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(CONFIG)
+    print("  [ok] 注册表已写入 " + str(CONFIG))
+    for d in dirs:
+        print("       - " + str(d.get("type")) + ": " + str(d.get("path")))
+    return True
+
+
+def mcp_config(for_wsl: bool) -> dict:
+    if for_wsl:
+        # command 由 WSL 解析（/mnt/c/...），args 给 Windows Python（必须 Windows 路径）
+        py = to_wsl_path(Path(sys.executable)) if os.name == "nt" else sys.executable
+        return {"mcpServers": {"airoha": {"command": py, "args": [str(SERVER)]}}}
+    return {"mcpServers": {"airoha": {"command": sys.executable, "args": [str(SERVER)]}}}
+
+
+def run_smoke() -> bool:
+    smoke = ROOT / "scripts" / "mcp_smoke.py"
+    if not smoke.is_file():
+        print("  [!] 找不到 mcp_smoke.py，跳过")
+        return True
+    print("  运行自检（不操作硬件）...")
+    r = subprocess.run([sys.executable, str(smoke)], capture_output=True, text=True, timeout=300)
+    for line in (r.stdout or "").strip().splitlines()[-4:]:
+        print("     " + line)
+    ok = r.returncode == 0 and "SMOKE PASS" in (r.stdout or "")
+    print("  [" + ("ok" if ok else "!") + "] 自检" + ("通过" if ok else "失败"))
+    return ok
+
+
+# ---------------------------------------------------------------- 主流程
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="AIROHA MCP 安装器")
+    ap.add_argument("--project", help="AIROHA SDK 项目目录（默认当前目录）")
+    ap.add_argument("--atk", help="ATK 目录（含 Airoha.Tool.Kit.exe）")
+    ap.add_argument("--flash", help="Flash Tool 目录（含 AIROHA_Flash_Tool.exe）")
+    ap.add_argument("--scan-root", action="append", default=[], help="额外扫描根目录")
+    ap.add_argument("--print-only", action="store_true", help="只打印配置，不写文件")
+    ap.add_argument("--wsl", action="store_true", help="生成 WSL 客户端配置")
+    ap.add_argument("--skip-deps", action="store_true")
+    ap.add_argument("--skip-smoke", action="store_true")
+    args = ap.parse_args()
+
+    print("=" * 62)
+    print("AIROHA MCP 安装")
+    print("=" * 62)
+    print("仓库位置 : " + str(ROOT))
+    print("Python   : " + sys.executable)
+    print("版本     : " + platform.python_version())
+    print("环境     : " + ("WSL" if is_wsl() else platform.system()))
+
+    if sys.version_info < (3, 10):
+        print()
+        print("[X] 需要 Python 3.10+")
+        return 2
+
+    # ---- [1/5] 项目检测：不在 SDK 项目内直接拒绝 ----
+    print()
+    print("[1/5] 检查是否在 AIROHA SDK 项目内")
+    project_root = Path(args.project).resolve() if args.project else Path.cwd().resolve()
+    det = detect_project(project_root)
+    print("  项目目录: " + str(project_root))
+    if not det.get("is_project"):
+        print("  [X] 这里不是 AIROHA SDK 项目，已终止安装。")
+        print("      判据: " + str(det.get("error")))
+        print("      本工具服务于「编译 -> 烧录 -> 抓日志」闭环，必须在项目目录内安装。")
+        print('      项目在别处时用: --project "<项目路径>"')
+        return 2
+    print("  [ok] 识别为 AIROHA SDK 项目")
+    print("       证据: " + ", ".join(det.get("evidence") or []))
+
+    # ---- [2/5] 依赖 ----
+    print()
+    print("[2/5] 依赖检查")
+    if not args.skip_deps:
+        ensure_deps()
+
+    # ---- [3/5] 探测工具：找不到就终止 ----
+    print()
+    print("[3/5] 探测官方工具目录")
+    extra = [Path(x) for x in args.scan_root]
+    atk_cands = scan_for(ATK_MARKERS, extra, project_root)
+    flash_cands = scan_for(FLASH_MARKERS, extra, project_root)
+    print("  ATK 候选 " + str(len(atk_cands)) + " 个，Flash Tool 候选 " + str(len(flash_cands)) + " 个")
+
+    atk = choose(atk_cands, "ATK", args.atk)
+    flash = choose(flash_cands, "Flash Tool", args.flash)
+
+    if atk is None and flash is None:
+        print()
+        print("  [X] ATK 与 Flash Tool 都没找到，已终止安装。")
+        print('      显式指定: --atk "<ATK路径>" --flash "<FlashTool路径>"')
+        print("      或设置环境变量 AIROHA_TOOL_ROOT 指向工具根目录")
+        return 3
+    if atk is None:
+        print()
+        print("  [X] 没找到 ATK 目录（日志/指令功能依赖它），已终止安装。")
+        print('      用 --atk "<路径>" 指定，或设置 AIROHA_TOOL_ROOT')
+        return 3
+    if flash is None:
+        print()
+        print("  [X] 没找到 Flash Tool 目录（烧录功能依赖它），已终止安装。")
+        print('      用 --flash "<路径>" 指定，或设置 AIROHA_TOOL_ROOT')
+        return 3
+
+    print("  ATK       : " + str(atk))
+    print("  Flash Tool: " + str(flash))
+
+    # ---- [4/5] 写注册表 ----
+    print()
+    print("[4/5] 写注册表")
+    if args.print_only:
+        print("  (--print-only，跳过写入)")
+    elif not write_registry(atk, flash):
+        return 4
+
+    # ---- [5/5] 配置 + 自检 ----
+    print()
+    print("[5/5] 生成 MCP 配置")
+    print()
+    print("把下面这段加进 MCP 客户端配置（Claude Code / Cursor / 其它）：")
+    print()
+    print(json.dumps(mcp_config(args.wsl), ensure_ascii=False, indent=2))
+    print()
+
+    if not args.skip_smoke and not args.print_only:
+        run_smoke()
+
+    print()
+    print("=" * 62)
+    print("完成。常用命令：")
+    print("  自检 : " + sys.executable + " " + str(ROOT / "scripts" / "mcp_smoke.py"))
+    print("  更新 : " + sys.executable + " " + str(ROOT / "scripts" / "update.py"))
+    print("  闭环 : 调 sdk_sync 工具，把 SDK 产物接到 ATK / Flash Tool")
+    print("=" * 62)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
