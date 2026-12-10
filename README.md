@@ -21,9 +21,12 @@ GUI 全程最小化、不抢焦点，可以边打字边让 AI 干活。
 > 5. 把它打印的 MCP 配置加进我的客户端，重启客户端，确认输出 `SMOKE PASS`。
 > 6. 最后调一次 `sdk_sync`，把编译产物接到官方工具上。
 >
+> 后面遇到参数、WSL、闭环这些细节，别去翻 README，直接调 MCP 自己：
+> `docs_read("install")`、`docs_read("sdk_loop")`、`docs_read("mcp_tools")`，
+> 不确定有哪些就先 `docs_list()`。
+>
+> 拿不准的信息（设备接哪个口、重启帧是什么）**先问我**，不要自己猜着试。
 > 报错就把完整错误贴给我。
-
-细节不用看 README，直接问 MCP：`docs_read("install")`。
 
 ## 更新
 
@@ -33,6 +36,12 @@ python scripts/update.py --check   # 只查不更
 ```
 
 不做自动更新，什么时候更新你说了算。
+
+更新完**重启客户端**才会看到新工具：MCP 的工具清单是在 `initialize` 时一次性拉的，
+不重启就还是旧列表。注册表和已装的官方工具不受影响。
+
+> 前提：客户端配置里 `args` 指的就是这个 clone 的 `airoha_mcp/server.py`。
+> 换过 clone 路径的话，`update.py` 更新的是它自己所在的仓库，配置也要跟着改。
 
 ## 客户端配置
 
